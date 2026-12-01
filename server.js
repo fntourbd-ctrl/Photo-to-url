@@ -1,54 +1,46 @@
-import express from "express";
-import multer from "multer";
-import crypto from "node:crypto";
-import path from "node:path";
-import fs from "node:fs";
-import sharp from "sharp";
+const express = require('express');
+const cors = require('cors');
+const multer = require('multer');
+const path = require('path');
+const fs = require('fs');
+const crypto = require('crypto');
 
-const app=express();
-const PORT=process.env.PORT||3000;
-const BASE_URL=process.env.BASE_URL||"";
-const STORAGE=path.resolve("uploads");
-fs.mkdirSync(STORAGE,{recursive:true});
-app.set("trust proxy",1);
-app.use(express.static("public"));
-app.use("/images",express.static(STORAGE,{fallthrough:false,immutable:true,maxAge:"30d"}));
+const app = express();
+const PORT = process.env.PORT || 3000;
+const BASE_URL = (process.env.BASE_URL || '').replace(/\/$/, '');
+const UPLOAD_DIR = process.env.UPLOAD_DIR || path.join(__dirname, 'uploads');
+fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 
-const upload=multer({
-  storage:multer.memoryStorage(),
-  limits:{fileSize:8*1024*1024,files:1},
-  fileFilter:(req,file,cb)=>{
-    const allowed=["image/jpeg","image/png","image/webp","image/gif"];
-    cb(allowed.includes(file.mimetype)?null:new Error("Only JPG, PNG, WEBP and GIF images are allowed."),allowed.includes(file.mimetype));
+// Public API CORS: allows other websites/apps to call this upload API.
+app.use(cors({ origin: '*', methods: ['GET', 'POST', 'OPTIONS'], allowedHeaders: ['Content-Type'] }));
+app.use(express.json({ limit: '1mb' }));
+app.use(express.static(path.join(__dirname, 'public')));
+app.use('/images', express.static(UPLOAD_DIR, { maxAge: '7d' }));
+
+const allowed = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
+const storage = multer.diskStorage({
+  destination: (_req, _file, cb) => cb(null, UPLOAD_DIR),
+  filename: (_req, file, cb) => {
+    const ext = ({ 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif' })[file.mimetype] || '.img';
+    cb(null, crypto.randomBytes(16).toString('hex') + ext);
   }
 });
-app.post("/api/upload",upload.single("image"),async(req,res)=>{
-  try{
-    if(!req.file)return res.status(400).json({error:"Please choose an image."});
-    const extMap={"image/jpeg":".jpg","image/png":".png","image/webp":".webp","image/gif":".gif"};
-    const ext=extMap[req.file.mimetype];
-    const id=crypto.randomBytes(12).toString("hex");
-    const filename=id+ext;
-    const filepath=path.join(STORAGE,filename);
-    // Validate file signature/decodability. GIF kept intact; other formats decoded and re-encoded.
-    if(req.file.mimetype==="image/gif"){
-      await sharp(req.file.buffer,{animated:true}).metadata();
-      fs.writeFileSync(filepath,req.file.buffer);
-    }else{
-      let image=sharp(req.file.buffer).rotate();
-      await image.metadata();
-      if(req.file.mimetype==="image/png")await image.png().toFile(filepath);
-      else if(req.file.mimetype==="image/webp")await image.webp({quality:88}).toFile(filepath);
-      else await image.jpeg({quality:88}).toFile(filepath);
-    }
-    const url=`${BASE_URL||`${req.protocol}://${req.get("host")}`}/images/${filename}`;
-    res.json({success:true,id,filename,url,deleteToken:crypto.randomBytes(18).toString("hex"),message:"Upload complete"});
-  }catch(e){console.error(e);res.status(400).json({error:"Could not process image. Please upload a valid image file."});}
+const upload = multer({
+  storage,
+  limits: { fileSize: 8 * 1024 * 1024, files: 1 },
+  fileFilter: (_req, file, cb) => cb(null, allowed.has(file.mimetype))
 });
-// NOTE: delete tokens are not persisted in this minimal example, so deletion is not implemented.
-app.get("/api/health",(req,res)=>res.json({ok:true}));
-app.use((err,req,res,next)=>{
-  if(err instanceof multer.MulterError){return res.status(err.code==="LIMIT_FILE_SIZE"?413:400).json({error:err.code==="LIMIT_FILE_SIZE"?"Image exceeds 8 MB limit.":"Upload error."});}
-  res.status(400).json({error:err.message||"Upload failed"});
+
+app.get('/api/health', (_req, res) => res.json({ success: true, service: 'PIXORA Image Server', status: 'online' }));
+app.post('/api/upload', upload.single('image'), (req, res) => {
+  if (!req.file) return res.status(400).json({ success: false, error: 'Please upload a supported image (JPEG, PNG, WebP or GIF).' });
+  const base = BASE_URL || `${req.protocol}://${req.get('host')}`;
+  const url = `${base}/images/${encodeURIComponent(req.file.filename)}`;
+  res.json({ success: true, url, filename: req.file.filename, size: req.file.size, mimeType: req.file.mimetype });
 });
-app.listen(PORT,()=>console.log(`PIXORA server running on port ${PORT}`));
+app.use((err, _req, res, _next) => {
+  if (err instanceof multer.MulterError) return res.status(err.code === 'LIMIT_FILE_SIZE' ? 413 : 400).json({ success: false, error: err.code === 'LIMIT_FILE_SIZE' ? 'File is over the 8 MB limit.' : err.message });
+  console.error(err);
+  res.status(500).json({ success: false, error: 'Server error. Please try again.' });
+});
+app.listen(PORT, () => console.log(`PIXORA Image Server running on port ${PORT}`));

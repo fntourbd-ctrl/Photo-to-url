@@ -1,20 +1,29 @@
-PIXORA SELF-HOSTED IMAGE SERVER
+PIXORA Image Server - Render deployment
 
-Requirements: Node.js 20+ recommended.
+Files:
+- server.js
+- package.json
+- public/index.html
 
-1. Extract this ZIP.
-2. Open a terminal/command prompt in the extracted pixora-server folder.
-3. Run: npm install
-4. Run: npm start
-5. Open http://localhost:3000 in your browser.
+Render setup:
+1. Upload these files to a GitHub repository, keeping public/index.html inside the public folder.
+2. Create a Render Web Service from the repo.
+3. Build command: npm install
+4. Start command: npm start
+5. No environment variables are required. Optional BASE_URL can be set to the canonical URL (without trailing slash).
+6. Deploy.
 
-Uploads are stored in the ./uploads directory.
-Accepted formats: JPEG, PNG, WEBP, GIF. Max file size: 8 MB.
+API:
+POST https://YOUR-RENDER-URL/api/upload
+Content-Type: multipart/form-data
+Field name: image
+Supported MIME: JPEG, PNG, WebP, GIF
+Maximum size: 8 MB
+Success JSON includes success:true and url.
 
-For a publicly accessible server, deploy this folder to a VPS or Node-compatible host.
-Set BASE_URL to your HTTPS domain (e.g. https://images.example.com) when running,
-so links are generated with the intended domain. Example:
-BASE_URL=https://images.example.com npm start
+Health endpoint: GET /api/health
+Direct files: GET /images/<filename>
 
-This is a starter server, not a fully hardened public hosting service. Before public deployment,
-add abuse prevention/rate limiting, moderation, backups, quota controls, and a deletion system.
+CORS is enabled for public API access from other origins. Public uploads can be abused; consider rate limiting, moderation and authentication before production use.
+
+IMPORTANT STORAGE NOTE: files are stored on the service filesystem. On Render, this storage may be ephemeral unless you configure an appropriate persistent disk (if available on your plan) or external object storage. Redeploy/restarts can otherwise erase uploaded files.

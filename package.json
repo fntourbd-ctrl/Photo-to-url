@@ -1,7 +1,12 @@
 {
-  "name":"pixora-self-hosted",
-  "version":"1.0.0",
-  "type":"module",
-  "scripts":{"start":"node server.js"},
-  "dependencies":{"express":"^4.21.2","multer":"^2.0.2","sharp":"^0.33.5"}
+  "name": "pixora-image-server",
+  "version": "1.0.0",
+  "description": "PIXORA self-hosted image upload server with public API and CORS",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.21.2",
+    "multer": "^2.0.2"
+  }
 }
